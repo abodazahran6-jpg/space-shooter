@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Space Shooter</title>
+    <style>
+      :root {
+        --bg: #070b1f;
+        --ship: #5eead4;
+        --text: #cbd5e1;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, sans-serif;
+        overflow: hidden;
+        touch-action: none;
+      }
+      canvas {
+        display: block;
+        margin: 0 auto;
+        background: var(--bg);
+      }
+      #hint {
+        position: fixed;
+        bottom: 12px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="hint">
+      Arrows / A D to move, Space to shoot. On touch: drag to move, auto-fire.
+    </div>
+
+    <script>
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+
+      function resize() {
+        canvas.width = Math.min(window.innerWidth, 480);
+        canvas.height = window.innerHeight;
+      }
+      resize();
+      window.addEventListener("resize", resize);
+
+      // ---- Input ----
+      const keys = {};
+      window.addEventListener("keydown", (e) => {
+        keys[e.key.toLowerCase()] = true;
+        if (e.key === " ") e.preventDefault();
+        if (e.key.toLowerCase() === "r" && game.over) restart();
+      });
+      window.addEventListener(
+        "keyup",
+        (e) => (keys[e.key.toLowerCase()] = false),
+      );
+
+      let touchX = null;
+      canvas.addEventListener("pointerdown", (e) => {
+        touchX = e.offsetX;
+        if (game.over) restart();
+      });
+      canvas.addEventListener("pointermove", (e) => {
+        if (touchX !== null) touchX = e.offsetX;
+      });
+      window.addEventListener("pointerup", () => (touchX = null));
+
+      // ---- Game state ----
+      const game = { score: 0, over: false, frame: 0 };
+
+      // ---- Classes ----
+      class Player {
+        constructor() {
+          this.w = 40;
+          this.h = 48;
+          this.x = canvas.width / 2;
+          this.speed = 5;
+          this.cooldown = 0;
+        }
+        get y() {
+          return canvas.height - 90;
+        }
+        update() {
+          if (keys["arrowleft"] || keys["a"]) this.x -= this.speed;
+          if (keys["arrowright"] || keys["d"]) this.x += this.speed;
+          if (touchX !== null) this.x += (touchX - this.x) * 0.2;
+          this.x = Math.max(
+            this.w / 2,
+            Math.min(canvas.width - this.w / 2, this.x),
+          );
+
+          if (this.cooldown > 0) this.cooldown--;
+          const firing = keys[" "] || touchX !== null;
+          if (firing && this.cooldown === 0) {
+            bullets.push(new Bullet(this.x, this.y - this.h / 2));
+            this.cooldown = 12;
+          }
+        }
+        draw() {
+          ctx.fillStyle = "#5eead4";
+          ctx.beginPath();
+          ctx.moveTo(this.x, this.y - this.h / 2);
+          ctx.lineTo(this.x + this.w / 2, this.y + this.h / 2);
+          ctx.lineTo(this.x, this.y + this.h / 3);
+          ctx.lineTo(this.x - this.w / 2, this.y + this.h / 2);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      class Bullet {
+        constructor(x, y) {
+          this.x = x;
+          this.y = y;
+          this.r = 4;
+          this.speed = 9;
+          this.dead = false;
+        }
+        update() {
+          this.y -= this.speed;
+          if (this.y < -10) this.dead = true;
+        }
+        draw() {
+          ctx.fillStyle = "#fde047";
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      class Enemy {
+        constructor() {
+          this.r = 18;
+          this.x = this.r + Math.random() * (canvas.width - this.r * 2);
+          this.y = -this.r;
+          this.speed = 1.5 + Math.random() * 1.5 + game.score / 300;
+          this.dead = false;
+        }
+        update() {
+          this.y += this.speed;
+          if (this.y > canvas.height + this.r) {
+            this.dead = true;
+            game.over = true; // enemy reached the bottom
+          }
+        }
+        draw() {
+          ctx.fillStyle = "#f87171";
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#070b1f";
+          ctx.fillRect(this.x - 8, this.y - 4, 5, 5);
+          ctx.fillRect(this.x + 3, this.y - 4, 5, 5);
+        }
+      }
+
+      class Star {
+        constructor() {
+          this.reset(true);
+        }
+        reset(anywhere) {
+          this.x = Math.random() * canvas.width;
+          this.y = anywhere ? Math.random() * canvas.height : -5;
+          this.speed = 0.5 + Math.random() * 2;
+          this.size = Math.random() * 2 + 0.5;
+        }
+        update() {
+          this.y += this.speed;
+          if (this.y > canvas.height) this.reset(false);
+        }
+        draw() {
+          ctx.fillStyle = "rgba(203,213,225," + (0.3 + this.size / 3) + ")";
+          ctx.fillRect(this.x, this.y, this.size, this.size);
+        }
+      }
+
+      // ---- Objects ----
+      let player, bullets, enemies;
+      const stars = Array.from({ length: 80 }, () => new Star());
+
+      function restart() {
+        player = new Player();
+        bullets = [];
+        enemies = [];
+        game.score = 0;
+        game.over = false;
+        game.frame = 0;
+      }
+      restart();
+
+      // ---- Helpers ----
+      function distance(a, b) {
+        return Math.hypot(a.x - b.x, a.y - b.y);
+      }
+
+      function checkCollisions() {
+        for (const e of enemies) {
+          // bullet hits enemy
+          for (const b of bullets) {
+            if (!b.dead && !e.dead && distance(b, e) < e.r + b.r) {
+              b.dead = true;
+              e.dead = true;
+              game.score += 10;
+            }
+          }
+          // enemy hits player
+          if (!e.dead && distance(e, { x: player.x, y: player.y }) < e.r + 18) {
+            game.over = true;
+          }
+        }
+      }
+
+      function drawHUD() {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "20px system-ui";
+        ctx.textAlign = "left";
+        ctx.fillText("Score: " + game.score, 14, 30);
+
+        if (game.over) {
+          ctx.fillStyle = "rgba(7,11,31,0.75)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#f8fafc";
+          ctx.textAlign = "center";
+          ctx.font = "bold 34px system-ui";
+          ctx.fillText("Game Over", canvas.width / 2, canvas.height / 2 - 10);
+          ctx.font = "18px system-ui";
+          ctx.fillText(
+            "Score: " + game.score,
+            canvas.width / 2,
+            canvas.height / 2 + 24,
+          );
+          ctx.fillText(
+            "Press R or tap to restart",
+            canvas.width / 2,
+            canvas.height / 2 + 54,
+          );
+        }
+      }
+
+      // ---- Game loop ----
+      function loop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        stars.forEach((s) => {
+          s.update();
+          s.draw();
+        });
+
+        if (!game.over) {
+          game.frame++;
+          const spawnEvery = Math.max(25, 60 - Math.floor(game.score / 50));
+          if (game.frame % spawnEvery === 0) enemies.push(new Enemy());
+
+          player.update();
+          bullets.forEach((b) => b.update());
+          enemies.forEach((e) => e.update());
+          checkCollisions();
+
+          bullets = bullets.filter((b) => !b.dead);
+          enemies = enemies.filter((e) => !e.dead);
+        }
+
+        bullets.forEach((b) => b.draw());
+        enemies.forEach((e) => e.draw());
+        player.draw();
+        drawHUD();
+        requestAnimationFrame(loop);
+      }
+      loop();
+    </script>
+  </body>
+</html>
